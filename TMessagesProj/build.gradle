@@ -6,6 +6,8 @@ plugins {
     id 'org.lsposed.lsparanoid'
 }
 
+def apkAbi = providers.gradleProperty('apkAbi').orNull
+
 configurations.configureEach {
     exclude group: 'androidx.recyclerview', module: 'recyclerview'
     exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
@@ -101,10 +103,19 @@ android {
     namespace 'org.telegram.messenger'
 
     defaultConfig {
+        if (apkAbi != null) {
+            ndk {
+                abiFilters apkAbi
+            }
+        }
         externalNativeBuild {
             cmake {
                 version '3.10.2'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-21', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                if (System.getenv('CI') == 'true') {
+                    arguments '-DCMAKE_JOB_POOLS=compile=2;link=1', '-DCMAKE_JOB_POOL_COMPILE=compile', '-DCMAKE_JOB_POOL_LINK=link'
+                    arguments '-DCMAKE_C_FLAGS_DEBUG=-gline-tables-only', '-DCMAKE_CXX_FLAGS_DEBUG=-gline-tables-only'
+                }
                 System.getenv("PATH").split(File.pathSeparator).any { path ->
                     var file = Paths.get("${path}${File.separator}ccache${if (OperatingSystem.current().windows) ".exe" else ""}").toFile()
                     if (file.exists()) {

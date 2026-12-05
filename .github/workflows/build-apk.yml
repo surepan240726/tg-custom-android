@@ -1,0 +1,123 @@
+name: Build Android Debug APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_architecture:
+        description: APK architecture
+        type: choice
+        default: arm64-v8a
+        options:
+          - arm64-v8a
+          - universal
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      APK_ARCHITECTURE: ${{ inputs.apk_architecture }}
+      ANDROID_BUILD_TOOLS: 35.0.1
+      ANDROID_NDK: 27.2.12479018
+      CCACHE_MAXSIZE: 512M
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager --install "platforms;android-35" "build-tools;$ANDROID_BUILD_TOOLS" \
+            "ndk;$ANDROID_NDK" "cmake;3.10.2.4988404"
+          sudo apt-get update
+          sudo apt-get install -y ccache ninja-build
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Set the native compiler cache location
+        run: echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+
+      - name: Cache C++ compilation
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.ANDROID_NDK }}-${{ inputs.apk_architecture }}-${{ github.sha }}
+          restore-keys: |
+            android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.ANDROID_NDK }}-${{ inputs.apk_architecture }}-
+
+      - name: Prepare Telegram build settings
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          api_id = os.environ.get("TELEGRAM_API_ID", "")
+          api_hash = os.environ.get("TELEGRAM_API_HASH", "")
+          target = Path("TMessagesProj/src/main/java/tw/nekomimi/nekogram/Extra.java")
+          source = Path(str(target) + ".example").read_text(encoding="utf-8")
+          if api_id or api_hash:
+              if (not re.fullmatch(r"[1-9][0-9]{0,9}", api_id)
+                      or int(api_id) > 2147483647
+                      or not re.fullmatch(r"[a-fA-F0-9]{32}", api_hash)):
+                  raise SystemExit("Set both TELEGRAM_API_ID and TELEGRAM_API_HASH to valid Telegram API credentials.")
+              source = source.replace('APP_ID = 0;', f'APP_ID = {api_id};', 1)
+              source = source.replace('APP_HASH = "";', f'APP_HASH = "{api_hash}";', 1)
+          else:
+              print("Telegram API credentials are absent. This APK is for compilation and installation checks.")
+          target.write_text(source, encoding="utf-8")
+          PY
+
+      - name: Assemble Debug APK
+        shell: bash
+        run: |
+          gradle_args=(
+            :TMessagesProj_App:assembleDebug --no-daemon --build-cache --max-workers=2
+            "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8"
+            -PAPP_PACKAGE=io.github.surepan240726.tgcustom
+          )
+          case "$APK_ARCHITECTURE" in
+            arm64-v8a) gradle_args+=(-PapkAbi=arm64-v8a) ;;
+            universal) ;;
+            *) echo "Unsupported APK architecture" >&2; exit 1 ;;
+          esac
+          ./gradlew "${gradle_args[@]}"
+          ccache --show-stats
+
+      - name: Verify and stage the signed APK
+        shell: bash
+        run: |
+          mapfile -d '' -t apks < <(find TMessagesProj_App/build/outputs/apk/debug \
+            -type f -name "*-$APK_ARCHITECTURE.apk" -print0)
+          if (( ${#apks[@]} != 1 )); then
+            echo "Expected exactly one APK for $APK_ARCHITECTURE." >&2
+            exit 1
+          fi
+          apk="${apks[0]}"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/tg-custom-apk-entries.txt"
+          grep -Eq '^lib/arm64-v8a/.+\.so$' "$RUNNER_TEMP/tg-custom-apk-entries.txt"
+          mkdir -p dist
+          cp "$apk" "dist/tg-custom-debug-$APK_ARCHITECTURE.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tg-custom-debug-${{ inputs.apk_architecture }}
+          path: dist/tg-custom-debug-${{ inputs.apk_architecture }}.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -135,7 +135,7 @@ public class NekoConfig {
     public static boolean unmuteVideosWithVolumeButtons = true;
     public static boolean disableMarkdownByDefault = false;
     public static boolean hideTimeOnSticker = false;
-    public static boolean showOriginal = true;
+    public static boolean showOriginal = false;
     public static boolean newMarkdownParser = true;
     public static boolean markdownParseLinks = true;
     public static boolean sendLargePhotos = true;
@@ -243,7 +243,7 @@ public class NekoConfig {
             disableMarkdownByDefault = preferences.getBoolean("disableMarkdownByDefault", false);
             showRPCError = preferences.getBoolean("showRPCError", false);
             hideTimeOnSticker = preferences.getBoolean("hideTimeOnSticker", false);
-            showOriginal = preferences.getBoolean("showOriginal", true);
+            showOriginal = preferences.getBoolean("showOriginal", false);
             newMarkdownParser = preferences.getBoolean("newMarkdownParser", true);
             markdownParseLinks = preferences.getBoolean("markdownParseLinks", true);
             downloadSpeedBoost = preferences.getInt("downloadSpeedBoost2", BOOST_NONE);

@@ -4,6 +4,7 @@ import android.app.Application;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 
+import com.google.firebase.FirebaseApp;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 
@@ -20,12 +21,19 @@ public class AnalyticsHelper {
     private static SharedPreferences preferences;
 
     private static FirebaseAnalytics firebaseAnalytics;
+    private static boolean firebaseConfigured;
 
     public static boolean sendBugReport = true;
     public static boolean analyticsDisabled = false;
     public static String userId = null;
 
     public static void start(Application application) {
+        firebaseConfigured = !FirebaseApp.getApps(application).isEmpty();
+        if (!firebaseConfigured) {
+            analyticsDisabled = true;
+            sendBugReport = false;
+            return;
+        }
         preferences = application.getSharedPreferences("nekoanalytics", Application.MODE_PRIVATE);
         analyticsDisabled = preferences.getBoolean("analyticsDisabled", false) && !Extra.FORCE_ANALYTICS;
         sendBugReport = preferences.getBoolean("sendBugReport", true) && !Extra.FORCE_ANALYTICS;
@@ -72,12 +80,12 @@ public class AnalyticsHelper {
     }
 
     public static boolean isSettingsAvailable() {
-        return !Extra.FORCE_ANALYTICS;
+        return firebaseConfigured && !Extra.FORCE_ANALYTICS;
     }
 
     public static void setAnalyticsDisabled() {
         AnalyticsHelper.analyticsDisabled = true;
-        if (BuildConfig.DEBUG) return;
+        if (BuildConfig.DEBUG || !firebaseConfigured) return;
         FirebaseAnalytics.getInstance(ApplicationLoader.applicationContext).setAnalyticsCollectionEnabled(false);
         FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(false);
         preferences.edit().putBoolean("analyticsDisabled", true).apply();
@@ -85,7 +93,7 @@ public class AnalyticsHelper {
 
     public static void toggleSendBugReport() {
         AnalyticsHelper.sendBugReport = !AnalyticsHelper.sendBugReport;
-        if (BuildConfig.DEBUG) return;
+        if (BuildConfig.DEBUG || !firebaseConfigured) return;
         FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(sendBugReport);
         preferences.edit().putBoolean("sendBugReport", sendBugReport).apply();
     }
