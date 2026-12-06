@@ -510,7 +510,7 @@ public class TranslateController extends BaseController {
 
         final String language = Translator.getTargetLanguage(getDialogTranslateTo(dialogId));
         MessageObject potentialReplyMessageObject;
-        if (!keepReply && (messageObject.messageOwner.translatedText == null || !language.equals(messageObject.messageOwner.translatedToLanguage)) && (potentialReplyMessageObject = findReplyMessageObject(dialogId, messageObject.getId())) != null) {
+        if (!keepReply && (messageObject.messageOwner.translatedText == null || !Translator.matchesCachedLanguage(messageObject.messageOwner.translatedToLanguage, language)) && (potentialReplyMessageObject = findReplyMessageObject(dialogId, messageObject.getId())) != null) {
             messageObject.messageOwner.translatedToLanguage = potentialReplyMessageObject.messageOwner.translatedToLanguage;
             messageObject.messageOwner.translatedText = potentialReplyMessageObject.messageOwner.translatedText;
             messageObject = potentialReplyMessageObject;
@@ -518,7 +518,7 @@ public class TranslateController extends BaseController {
 
         if (onScreen && isTranslatingDialog(dialogId)) {
             final MessageObject finalMessageObject = messageObject;
-            if (finalMessageObject.messageOwner.translatedText == null || !language.equals(finalMessageObject.messageOwner.translatedToLanguage)) {
+            if (finalMessageObject.messageOwner.translatedText == null || !Translator.matchesCachedLanguage(finalMessageObject.messageOwner.translatedToLanguage, language)) {
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslating, finalMessageObject);
                 pushToTranslate(finalMessageObject, language, (text, sLang, lang) -> {
                     finalMessageObject.messageOwner.originalLanguage = sLang;
@@ -527,7 +527,7 @@ public class TranslateController extends BaseController {
                         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, finalMessageObject);
                         return;
                     }
-                    finalMessageObject.messageOwner.translatedToLanguage = lang;
+                    finalMessageObject.messageOwner.translatedToLanguage = Translator.cacheLanguage(lang);
                     finalMessageObject.messageOwner.translatedText = text;
                     if (keepReply) {
                         keepReplyMessage(finalMessageObject);
@@ -541,7 +541,7 @@ public class TranslateController extends BaseController {
                         for (int i = 0; i < dialogMessages.size(); ++i) {
                             MessageObject dialogMessage = dialogMessages.get(i);
                             if (dialogMessage != null && dialogMessage.getId() == finalMessageObject.getId()) {
-                                dialogMessage.messageOwner.translatedToLanguage = lang;
+                                dialogMessage.messageOwner.translatedToLanguage = Translator.cacheLanguage(lang);
                                 dialogMessage.messageOwner.translatedText = text;
                                 if (dialogMessage.updateTranslation()) {
                                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, 0);
@@ -751,18 +751,28 @@ public class TranslateController extends BaseController {
         }
 
         long dialogId = message.getDialogId();
+        String sourceText = message.messageOwner.message;
 
-        Translator.translate(message.messageOwner.message, message.messageOwner.originalLanguage, language, new Translator.TranslateCallBack() {
+        Translator.translate(sourceText, message.messageOwner.originalLanguage, language, new Translator.TranslateCallBack() {
             @Override
             public void onSuccess(String translation, String sourceLanguage, String targetLanguage) {
-                TLRPC.TL_textWithEntities text = Translator.getTLResult(translation, message.messageOwner.message, message.messageOwner.entities);
+                if (!TextUtils.equals(sourceText, message.messageOwner.message) || !isTranslatingDialog(dialogId)
+                        || !TextUtils.equals(language, Translator.getTargetLanguage(getDialogTranslateTo(dialogId)))) {
+                    return;
+                }
+                TLRPC.TL_textWithEntities text = Translator.getTLResult(translation, sourceText, message.messageOwner.entities);
                 callback.run(text, sourceLanguage, targetLanguage);
             }
 
             @Override
             public void onError(Throwable t) {
+                if (t instanceof Translator.StaleTranslationException || !isTranslatingDialog(dialogId)) {
+                    return;
+                }
                 toggleTranslatingDialog(dialogId, false);
-                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.getString(t instanceof Http429Exception ? R.string.TranslationFailedAlert1 : R.string.TranslationFailedAlert2));
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR,
+                        Translator.isGemini() && t.getLocalizedMessage() != null ? t.getLocalizedMessage() :
+                                LocaleController.getString(t instanceof Http429Exception ? R.string.TranslationFailedAlert1 : R.string.TranslationFailedAlert2));
             }
         });
     }
@@ -973,7 +983,7 @@ public class TranslateController extends BaseController {
 
     public boolean canTranslateStory(TL_stories.StoryItem storyItem) {
         return storyItem != null && !TextUtils.isEmpty(storyItem.caption) && !MessageHelper.isLinkOnlyMessage(storyItem.caption, storyItem.entities) && (
-            storyItem.detectedLng == null && storyItem.translatedText != null && TextUtils.equals(storyItem.translatedLng, TranslateAlert2.getToLanguage()) ||
+            storyItem.detectedLng == null && storyItem.translatedText != null && Translator.matchesCachedLanguage(storyItem.translatedLng, TranslateAlert2.getToLanguage()) ||
             storyItem.detectedLng != null && !Translator.isLanguageRestricted(storyItem.detectedLng)
         );
     }
@@ -987,7 +997,7 @@ public class TranslateController extends BaseController {
 
         String toLang = TranslateAlert2.getToLanguage();
 
-        if (storyItem.translatedText != null && TextUtils.equals(storyItem.translatedLng, toLang)) {
+        if (storyItem.translatedText != null && Translator.matchesCachedLanguage(storyItem.translatedLng, toLang)) {
             if (done != null) {
                 done.run();
             }
@@ -1006,7 +1016,7 @@ public class TranslateController extends BaseController {
             @Override
             public void onSuccess(String translation, String sourceLanguage, String targetLanguage) {
                 TLRPC.TL_textWithEntities text = Translator.getTLResult(translation, storyItem.caption, storyItem.entities);
-                storyItem.translatedLng = targetLanguage;
+                storyItem.translatedLng = Translator.cacheLanguage(targetLanguage);
                 storyItem.translatedText = text;
                 getMessagesController().getStoriesController().getStoriesStorage().putStoryInternal(storyItem.dialogId, storyItem);
                 translatingStories.remove(key);
@@ -1085,7 +1095,7 @@ public class TranslateController extends BaseController {
             detectedLanguage = messageObject.messageOwner.originalLanguage;
         }
         return messageObject != null && messageObject.messageOwner != null && !TextUtils.isEmpty(messageObject.messageOwner.message) && (
-            detectedLanguage == null && messageObject.messageOwner.translatedText != null && TextUtils.equals(messageObject.messageOwner.translatedToLanguage, TranslateAlert2.getToLanguage()) ||
+            detectedLanguage == null && messageObject.messageOwner.translatedText != null && Translator.matchesCachedLanguage(messageObject.messageOwner.translatedToLanguage, TranslateAlert2.getToLanguage()) ||
             detectedLanguage != null && !Translator.isLanguageRestricted(messageObject.messageOwner.originalLanguage) &&
             !MessageHelper.isLinkOrEmojiOnlyMessage(messageObject)
         ) && !messageObject.translated;
@@ -1100,7 +1110,7 @@ public class TranslateController extends BaseController {
 
         String toLang = TranslateAlert2.getToLanguage();
 
-        if (messageObject.messageOwner.translatedText != null && TextUtils.equals(messageObject.messageOwner.translatedToLanguage, toLang)) {
+        if (messageObject.messageOwner.translatedText != null && Translator.matchesCachedLanguage(messageObject.messageOwner.translatedToLanguage, toLang)) {
             if (done != null) {
                 done.run();
             }
@@ -1121,7 +1131,7 @@ public class TranslateController extends BaseController {
             public void onSuccess(String translation, String sourceLanguage, String targetLanguage) {
                 TLRPC.TL_textWithEntities text = Translator.getTLResult(translation, messageObject.messageOwner.message, messageObject.messageOwner.entities);
                 messageObject.messageOwner.originalLanguage = sourceLanguage;
-                messageObject.messageOwner.translatedToLanguage = targetLanguage;
+                messageObject.messageOwner.translatedToLanguage = Translator.cacheLanguage(targetLanguage);
                 messageObject.messageOwner.translatedText = text;
                 getMessagesStorage().updateMessageCustomParams(key.dialogId, messageObject.messageOwner);
                 translatingPhotos.remove(key);

@@ -325,4 +325,18 @@
     <string name="AccNumberOfItems">Show number of items</string>
     <string name="AccIndexOfItem">Show current position</string>
     <string name="AccShowValueChanges">Announce changes of value during manual changes</string>
+    <string name="GeminiProvider">Gemini</string>
+    <string name="GeminiSettings">Gemini settings</string>
+    <string name="GeminiApiKey">API key (masked)</string>
+    <string name="GeminiBaseUrl">HTTPS base URL</string>
+    <string name="GeminiModel">Model ID</string>
+    <string name="GeminiSettingsAbout">Enter the API key, base URL including the API version path, and model ID. A blank URL or model uses the default. On Android 5 the key lasts only for this session.</string>
+    <string name="GeminiInvalidKey">Enter a key without spaces or control characters.</string>
+    <string name="GeminiInvalidBaseUrl">Enter an HTTPS base URL without credentials, query, or fragment.</string>
+    <string name="GeminiInvalidModel">Enter a model ID such as gemini-3.5-flash-lite.</string>
+    <string name="GeminiSaveFailed">Could not store the API key securely.</string>
+    <string name="GeminiConfirmHost">Translations and your key will be sent to %1$s. Save this endpoint?</string>
+    <string name="GeminiMissingKey">Add an API key in Gemini settings.</string>
+    <string name="GeminiRequestFailed">Gemini translation request failed.</string>
+    <string name="GeminiInvalidResponse">Gemini returned an incomplete translation.</string>
 </resources>

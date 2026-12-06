@@ -12,18 +12,14 @@
 
 工作流使用 Gradle 缓存和按架构区分的 ccache。构建结束后会检查 APK 签名与 ARM64 原生库，再上传成品。
 
-## Gemini 原生接入清单
+## 使用 Gemini 翻译
 
-当前提交提供构建基线和接入计划。整聊翻译默认复用 Nekogram 的译文替换模式，可以在原有设置里开启原文对照。
+在客户端进入 **Nekogram 设置 → 常规 → 翻译提供商**，选择 **Gemini**，然后打开出现的 **Gemini 设置**。
 
-| 文件 | 接入时的改动 |
-| --- | --- |
-| `TMessagesProj/src/main/java/tw/nekomimi/nekogram/translator/GeminiTranslator.java`（新增） | 复用 OkHttp，默认请求 `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`，使用 `thinkingConfig.thinkingLevel = MINIMAL`。单条只返回译文，多条用受约束的 JSON 数组保留输入顺序。 |
-| `TMessagesProj/src/main/java/tw/nekomimi/nekogram/translator/Translator.java` | 注册 Gemini 提供商并复用已有的翻译回调。扩展现有 LRU 缓存及进行中请求合并，按提供商、接口地址、模型、源文本和目标语区分结果。每批最多 4 条、并发限为 4，处理 429、超时和部分失败。 |
-| `TMessagesProj/src/main/java/tw/nekomimi/nekogram/settings/NekoGeneralSettingsActivity.java` | 在翻译设置中加入 Gemini API Key、HTTPS 接口地址和模型。密钥输入遮盖。更换接口地址时明确显示目标主机，重新确认密钥的发送目标。 |
-| `TMessagesProj/src/main/java/tw/nekomimi/nekogram/NekoConfig.java`、`TMessagesProj/src/main/java/tw/nekomimi/nekogram/helpers/GeminiCredentials.java`（新增）和 `TMessagesProj/src/main/res/values/strings_neko.xml` | 保存非敏感偏好并添加界面文案。Android 6 起用 Android Keystore 管理 AES-GCM 密钥，Android 5 仅在当前会话保存用户输入的 Gemini Key。 |
-| `TMessagesProj/src/main/java/org/telegram/messenger/TranslateController.java` | 整聊翻译的 `pushToTranslate` 已调用 `Translator.translate`。在这层按可见消息合并排队，保留消息 ID、目标语、编辑状态验证和消息缓存更新。失败时保留原文并允许后续重试。 |
-| `TMessagesProj/src/main/java/org/telegram/ui/Components/TranslateAlert2.java` | 单条翻译弹窗现有调用同样经过 `Translator.translate`。保留弹窗的加载、错误与重试显示。 |
-| `TMessagesProj/src/main/java/org/telegram/messenger/MessageObject.java` | 复用现有 `translatedText` 与 `showOriginal` 分支更新正文和媒体说明。主要验证编辑、切换目标语和显示原文时的结果。 |
+- **API Key** 在手机端输入。Android 6 起通过 Android Keystore 加密保存，Android 5 只在当前会话保留。
+- **Base URL** 默认是 `https://generativelanguage.googleapis.com/v1beta`。兼容 Gemini API 的自定义 HTTPS 地址请填到版本路径，例如 `https://proxy.example/v1beta`，客户端会拼接 `/models/<模型>:generateContent`。更换接收密钥的主机或端口时会显示确认。
+- **模型** 默认 `gemini-3.5-flash-lite`，使用最低思考档 `MINIMAL`。也可在候选项中选择其他 Flash-Lite 模型或直接输入模型 ID。`gemini-2.5-flash-lite` 使用零思考预算。
 
-网络请求和译文渲染都在 Java 层接入。已有 `INTERNET` 权限和 OkHttp 依赖，C++/JNI 继续处理 Telegram 原有的网络与媒体功能。
+单条请求只返回译文。同时到达的消息可合成最多四条一批，最多并行执行四批。重复请求合并，成功译文会写入缓存。更换地址、模型或密钥后，旧配置的译文不会被当作新配置的结果。整聊翻译默认用译文替换原文，可在原生设置里切换。
+
+Gemini 请求与缓存实现位于 `TMessagesProj/src/main/java/tw/nekomimi/nekogram/translator/GeminiTranslator.java`，设置存储位于同目录下的 `GeminiSettings.java`。原生客户端继续复用原有的翻译入口、气泡和弹窗。

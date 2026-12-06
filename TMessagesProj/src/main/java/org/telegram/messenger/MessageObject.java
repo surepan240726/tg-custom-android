@@ -3455,7 +3455,7 @@ public class MessageObject {
             (translateController.isTranslatingDialog(getDialogId()) || manually) &&
             messageOwner != null &&
             messageOwner.translatedText != null &&
-            TextUtils.equals(manually ? Translator.getCurrentTargetLanguage() : Translator.getTargetLanguage(translateController.getDialogTranslateTo(getDialogId())), messageOwner.translatedToLanguage)
+            Translator.matchesCachedLanguage(messageOwner.translatedToLanguage, manually ? Translator.getCurrentTargetLanguage() : Translator.getTargetLanguage(translateController.getDialogTranslateTo(getDialogId())))
         ) {
             if (translated) {
                 return replyUpdated || false;

@@ -77,6 +77,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import tw.nekomimi.nekogram.translator.Translator;
+
 public class MessageHelper extends BaseController {
 
     private static final MessageHelper[] Instance = new MessageHelper[UserConfig.MAX_ACCOUNT_COUNT];
@@ -153,7 +155,7 @@ public class MessageHelper extends BaseController {
 
     public static CharSequence createTranslateString(MessageObject messageObject) {
         var fromLanguage = messageObject.messageOwner.originalLanguage;
-        var toLanguage = messageObject.messageOwner.translatedToLanguage;
+        var toLanguage = Translator.displayLanguage(messageObject.messageOwner.translatedToLanguage);
         if ("und".equals(fromLanguage) || TextUtils.isEmpty(fromLanguage) || TextUtils.isEmpty(toLanguage)) {
             return LocaleController.getString(R.string.Translated) + " " + LocaleController.getInstance().getFormatterDay().format((long) (messageObject.messageOwner.date) * 1000);
         }

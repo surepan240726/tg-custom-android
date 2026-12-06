@@ -53,6 +53,7 @@ import tw.nekomimi.nekogram.settings.NekoLanguagesSelectActivity;
 public class Translator {
 
     public static final String PROVIDER_GOOGLE = "google";
+    public static final String PROVIDER_GEMINI = "gemini";
     public static final String PROVIDER_YANDEX = "yandex";
     public static final String PROVIDER_MICROSOFT = "microsoft";
     public static final String PROVIDER_DEEPL = "deepl";
@@ -78,7 +79,7 @@ public class Translator {
     }
 
     public static void handleTranslationError(Context context, final Throwable t, final Runnable onRetry, Theme.ResourcesProvider resourcesProvider) {
-        if (context == null) {
+        if (context == null || t instanceof StaleTranslationException) {
             return;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
@@ -138,6 +139,8 @@ public class Translator {
         ArrayList<String> types = new ArrayList<>();
         names.add(LocaleController.getString(R.string.ProviderGoogleTranslate));
         types.add(PROVIDER_GOOGLE);
+        names.add(LocaleController.getString(R.string.GeminiProvider));
+        types.add(PROVIDER_GEMINI);
         names.add(LocaleController.getString(R.string.ProviderYandex));
         types.add(PROVIDER_YANDEX);
         names.add(LocaleController.getString(R.string.ProviderMicrosoftTranslator));
@@ -264,6 +267,7 @@ public class Translator {
             case PROVIDER_BAIDU -> BaiduTranslator.getInstance();
             case PROVIDER_SOGOU -> SogouTranslator.getInstance();
             case PROVIDER_TENCENT -> TranSmartTranslator.getInstance();
+            // Gemini shares Google’s language metadata. Its transport is handled below.
             default -> GoogleAppTranslator.getInstance();
         };
     }
@@ -275,6 +279,8 @@ public class Translator {
 
         if (!translator.supportLanguage(language)) {
             translateCallBack.onError(new UnsupportedTargetLanguageException());
+        } else if (isGemini()) {
+            GeminiTranslator.translate(query, fl, language, translateCallBack);
         } else {
             startTask(translator, query, fl, language, translateCallBack);
         }
@@ -289,6 +295,28 @@ public class Translator {
 
         void onError(Throwable t);
     }
+
+    public static boolean isGemini() {
+        return PROVIDER_GEMINI.equals(NekoConfig.translationProvider);
+    }
+
+    public static String cacheLanguage(String language) {
+        return language != null && isGemini() ? language + "|gemini|" + GeminiSettings.get().revision() : language;
+    }
+
+    public static String displayLanguage(String storedLanguage) {
+        if (storedLanguage == null) {
+            return null;
+        }
+        int suffix = storedLanguage.indexOf('|');
+        return suffix < 0 ? storedLanguage : storedLanguage.substring(0, suffix);
+    }
+
+    public static boolean matchesCachedLanguage(String storedLanguage, String language) {
+        return TextUtils.equals(storedLanguage, cacheLanguage(language));
+    }
+
+    public static final class StaleTranslationException extends RuntimeException {}
 
     private static class UnsupportedTargetLanguageException extends IllegalArgumentException {
     }
@@ -345,6 +373,7 @@ public class Translator {
         private final String query;
         private final String fl;
         private final String tl;
+        private final String provider = NekoConfig.translationProvider;
 
         public TranslateTask(BaseTranslator translator, String query, String fl, String tl, TranslateCallBack translateCallBack) {
             this.translator = translator;
@@ -362,13 +391,17 @@ public class Translator {
 
         @Override
         public void onSuccess(Result result) {
+            if (!provider.equals(NekoConfig.translationProvider)) {
+                translateCallBack.onError(new StaleTranslationException());
+                return;
+            }
             translateCallBack.onSuccess(result.translation, result.sourceLanguage == null ? fl : result.sourceLanguage, tl);
-            cache.put(Pair.create(query, tl + "|" + NekoConfig.translationProvider), result);
+            cache.put(Pair.create(query, tl + "|" + provider), result);
         }
 
         @Override
         public void onFailure(@NonNull Throwable t) {
-            translateCallBack.onError(t);
+            translateCallBack.onError(provider.equals(NekoConfig.translationProvider) ? t : new StaleTranslationException());
         }
     }
 }

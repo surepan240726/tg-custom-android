@@ -32133,7 +32133,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             public void onSuccess(String translation, String sourceLanguageT, String targetLanguageT) {
                 TLRPC.TL_textWithEntities text = Translator.getTLResult(translation, messageObject.messageOwner.message, messageObject.messageOwner.entities);
                 messageObject.messageOwner.originalLanguage = sourceLanguageT;
-                messageObject.messageOwner.translatedToLanguage = targetLanguageT;
+                messageObject.messageOwner.translatedToLanguage = Translator.cacheLanguage(targetLanguageT);
                 messageObject.messageOwner.translatedText = text;
                 getMessagesStorage().updateMessageCustomParams(messageObject.getDialogId(), messageObject.messageOwner);
                 getMessageHelper().resetMessageContent(dialog_id, messageObject, true);

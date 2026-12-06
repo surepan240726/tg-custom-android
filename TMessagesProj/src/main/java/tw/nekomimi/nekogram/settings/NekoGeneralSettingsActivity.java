@@ -1,30 +1,43 @@
 package tw.nekomimi.nekogram.settings;
 
 import android.content.Context;
+import android.content.DialogInterface;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.core.text.HtmlCompat;
 import androidx.core.util.Pair;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
+import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 
+import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Locale;
 
 import app.nekogram.translator.DeepLTranslator;
+import okhttp3.HttpUrl;
 import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.PopupHelper;
+import tw.nekomimi.nekogram.translator.GeminiSettings;
 import tw.nekomimi.nekogram.translator.Translator;
 import tw.nekomimi.nekogram.translator.TranslatorApps;
 
@@ -39,6 +52,7 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
     private int translatorTypeRow;
     private int translatorExternalAppRow;
     private int deepLFormalityRow;
+    private int geminiSettingsRow;
     private int translationProviderRow;
     private int translationTargetRow;
     private int doNotTranslateRow;
@@ -89,24 +103,12 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
                 parentLayout.rebuildAllFragmentViews(false, false);
             }, resourcesProvider);
         } else if (position == translationProviderRow) {
-            final String oldProvider = NekoConfig.translationProvider;
-            Translator.showTranslationProviderSelector(getParentActivity(), view, param -> {
-                if (param) {
-                    listAdapter.notifyItemChanged(translationProviderRow, PARTIAL);
-                } else {
-                    listAdapter.notifyItemChanged(translationProviderRow, PARTIAL);
-                    listAdapter.notifyItemChanged(translationTargetRow, PARTIAL);
-                }
-                if (!oldProvider.equals(NekoConfig.translationProvider)) {
-                    if (oldProvider.equals(Translator.PROVIDER_DEEPL)) {
-                        listAdapter.notifyItemRemoved(deepLFormalityRow);
-                        updateRows();
-                    } else if (NekoConfig.translationProvider.equals(Translator.PROVIDER_DEEPL)) {
-                        updateRows();
-                        listAdapter.notifyItemInserted(deepLFormalityRow);
-                    }
-                }
+            Translator.showTranslationProviderSelector(getParentActivity(), view, changed -> {
+                updateRows();
+                listAdapter.notifyDataSetChanged();
             }, resourcesProvider);
+        } else if (position == geminiSettingsRow) {
+            showGeminiSettings();
         } else if (position == translationTargetRow) {
             Translator.showTranslationTargetSelector(this, view, () -> {
                 listAdapter.notifyItemChanged(translationTargetRow, PARTIAL);
@@ -162,34 +164,9 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
                 ((TextCheckCell) view).setChecked(NekoConfig.silenceNonContacts);
             }
         } else if (position == translatorTypeRow) {
-            int oldType = NekoConfig.transType;
             Translator.showTranslatorTypeSelector(getParentActivity(), view, () -> {
-                int newType = NekoConfig.transType;
-                listAdapter.notifyItemChanged(translatorTypeRow, PARTIAL);
-                if (oldType != newType) {
-                    int count = 4;
-                    if (NekoConfig.translationProvider.equals(Translator.PROVIDER_DEEPL)) {
-                        count++;
-                    }
-                    if (oldType == NekoConfig.TRANS_TYPE_NEKO || newType == NekoConfig.TRANS_TYPE_NEKO) {
-                        count++;
-                    }
-                    if (oldType == NekoConfig.TRANS_TYPE_EXTERNAL) {
-                        listAdapter.notifyItemRemoved(translatorExternalAppRow);
-                        updateRows();
-                        listAdapter.notifyItemRangeInserted(translationProviderRow, count);
-                    } else if (newType == NekoConfig.TRANS_TYPE_EXTERNAL) {
-                        listAdapter.notifyItemRangeRemoved(translationProviderRow, count);
-                        updateRows();
-                        listAdapter.notifyItemInserted(translatorExternalAppRow);
-                    } else if (oldType == NekoConfig.TRANS_TYPE_NEKO) {
-                        listAdapter.notifyItemRemoved(showOriginalRow);
-                        updateRows();
-                    } else if (newType == NekoConfig.TRANS_TYPE_NEKO) {
-                        updateRows();
-                        listAdapter.notifyItemInserted(showOriginalRow);
-                    }
-                }
+                updateRows();
+                listAdapter.notifyDataSetChanged();
             }, resourcesProvider);
         } else if (position == doNotTranslateRow) {
             presentFragment(new NekoLanguagesSelectActivity(NekoLanguagesSelectActivity.TYPE_RESTRICTED, true));
@@ -214,6 +191,100 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
                 listAdapter.notifyItemChanged(translatorExternalAppRow, PARTIAL);
             }, resourcesProvider);
         }
+    }
+
+    private void showGeminiSettings() {
+        Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        GeminiSettings.Config saved = GeminiSettings.get();
+        LinearLayout fields = new LinearLayout(context);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(8), AndroidUtilities.dp(24), AndroidUtilities.dp(8));
+
+        EditText key = new EditText(context);
+        key.setSingleLine(true);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setHint(R.string.GeminiApiKey);
+        key.setText(saved.apiKey());
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
+        fields.addView(key);
+
+        EditText baseUrl = new EditText(context);
+        baseUrl.setSingleLine(true);
+        baseUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        baseUrl.setHint(R.string.GeminiBaseUrl);
+        baseUrl.setText(saved.baseUrl().toString());
+        fields.addView(baseUrl);
+
+        AutoCompleteTextView model = new AutoCompleteTextView(context);
+        model.setSingleLine(true);
+        model.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        model.setHint(R.string.GeminiModel);
+        model.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_dropdown_item_1line,
+                new String[]{GeminiSettings.DEFAULT_MODEL, "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"}));
+        model.setText(saved.model(), false);
+        model.setOnClickListener(view -> model.showDropDown());
+        fields.addView(model);
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(fields);
+        AlertDialog dialog = new AlertDialog.Builder(context, resourcesProvider)
+                .setTitle(LocaleController.getString(R.string.GeminiSettings))
+                .setMessage(LocaleController.getString(R.string.GeminiSettingsAbout))
+                .setView(scroll)
+                .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                .setPositiveButton(LocaleController.getString(R.string.Save), null)
+                .create();
+        if (showDialog(dialog) == null) {
+            return;
+        }
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String apiKey = key.getText().toString().trim();
+            if (!apiKey.matches("[!-~]{0,4096}")) {
+                key.setError(LocaleController.getString(R.string.GeminiInvalidKey));
+                return;
+            }
+            HttpUrl endpoint;
+            try {
+                endpoint = GeminiSettings.parseBaseUrl(baseUrl.getText().toString());
+            } catch (IllegalArgumentException error) {
+                baseUrl.setError(LocaleController.getString(R.string.GeminiInvalidBaseUrl));
+                return;
+            }
+            String modelId;
+            try {
+                modelId = GeminiSettings.parseModel(model.getText().toString());
+            } catch (IllegalArgumentException error) {
+                model.setError(LocaleController.getString(R.string.GeminiInvalidModel));
+                return;
+            }
+            Runnable save = () -> {
+                try {
+                    GeminiSettings.save(endpoint, modelId, apiKey);
+                    listAdapter.notifyItemChanged(geminiSettingsRow, PARTIAL);
+                    dialog.dismiss();
+                } catch (GeneralSecurityException error) {
+                    Toast.makeText(context, LocaleController.getString(R.string.GeminiSaveFailed), Toast.LENGTH_LONG).show();
+                }
+            };
+            boolean changedHost = !saved.baseUrl().host().equals(endpoint.host()) || saved.baseUrl().port() != endpoint.port();
+            boolean newKeyForProxy = !HttpUrl.get(GeminiSettings.DEFAULT_BASE_URL).host().equals(endpoint.host())
+                    && !apiKey.equals(saved.apiKey());
+            if (!apiKey.isEmpty() && (changedHost || newKeyForProxy)) {
+                new AlertDialog.Builder(context, resourcesProvider)
+                        .setTitle(LocaleController.getString(R.string.GeminiSettings))
+                        .setMessage(LocaleController.formatString("GeminiConfirmHost", R.string.GeminiConfirmHost, endpoint.host() + (endpoint.port() == 443 ? "" : ":" + endpoint.port())))
+                        .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                        .setPositiveButton(LocaleController.getString(R.string.Save), (confirmation, which) -> save.run())
+                        .show();
+            } else {
+                save.run();
+            }
+        });
     }
 
     @Override
@@ -241,6 +312,7 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
             showOriginalRow = NekoConfig.transType == NekoConfig.TRANS_TYPE_NEKO ? addRow("showOriginalRow") : -1;
             translationProviderRow = addRow("translationProvider");
             deepLFormalityRow = NekoConfig.translationProvider.equals(Translator.PROVIDER_DEEPL) ? addRow("deepLFormality") : -1;
+            geminiSettingsRow = Translator.isGemini() ? addRow("geminiSettings") : -1;
             translationTargetRow = addRow("translationTarget");
             doNotTranslateRow = addRow("doNotTranslate");
             autoTranslateRow = addRow("autoTranslate");
@@ -249,6 +321,7 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
             showOriginalRow = -1;
             translationProviderRow = -1;
             deepLFormalityRow = -1;
+            geminiSettingsRow = -1;
             translationTargetRow = -1;
             doNotTranslateRow = -1;
             autoTranslateRow = -1;
@@ -330,6 +403,8 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
                             }
                         }
                         textCell.setTextAndValue(LocaleController.getString(R.string.TranslationTarget), value, partial, divider);
+                    } else if (position == geminiSettingsRow) {
+                        textCell.setTextAndValue(LocaleController.getString(R.string.GeminiSettings), GeminiSettings.get().model(), partial, divider);
                     } else if (position == deepLFormalityRow) {
                         String value = switch (NekoConfig.deepLFormality) {
                             case DeepLTranslator.FORMALITY_DEFAULT ->

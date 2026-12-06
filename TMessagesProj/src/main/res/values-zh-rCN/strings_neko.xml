@@ -312,4 +312,18 @@
     <string name="PreferOriginalQualityDesc">观看原始画质的视频。</string>
     <!-- Accessibility -->
     <string name="AccessibilitySettings">无障碍设置</string>
+    <string name="GeminiProvider">Gemini</string>
+    <string name="GeminiSettings">Gemini 设置</string>
+    <string name="GeminiApiKey">API Key（隐藏显示）</string>
+    <string name="GeminiBaseUrl">HTTPS 接口 Base URL</string>
+    <string name="GeminiModel">模型 ID</string>
+    <string name="GeminiSettingsAbout">请输入 API Key、包含 API 版本路径的 Base URL 和模型 ID。地址或模型留空将使用默认值。Android 5 上的密钥仅在本次会话有效。</string>
+    <string name="GeminiInvalidKey">请输入不含空格或控制字符的密钥。</string>
+    <string name="GeminiInvalidBaseUrl">请输入不含凭据、查询参数或片段的 HTTPS Base URL。</string>
+    <string name="GeminiInvalidModel">请输入模型 ID，例如 gemini-3.5-flash-lite。</string>
+    <string name="GeminiSaveFailed">无法安全保存 API Key。</string>
+    <string name="GeminiConfirmHost">译文请求和密钥将发送到 %1$s。是否保存此接口？</string>
+    <string name="GeminiMissingKey">请在 Gemini 设置中填写 API Key。</string>
+    <string name="GeminiRequestFailed">Gemini 翻译请求失败。</string>
+    <string name="GeminiInvalidResponse">Gemini 返回的译文不完整。</string>
 </resources>

@@ -82,7 +82,7 @@ public class NekoConfig {
     public static boolean autoTranslate = true;
     public static boolean showRPCError = false;
     public static float stickerSize = 14.0f;
-    public static String translationProvider = Translator.PROVIDER_GOOGLE;
+    public static volatile String translationProvider = Translator.PROVIDER_GOOGLE;
     public static String translationTarget = "app";
     public static int deepLFormality = DeepLTranslator.FORMALITY_DEFAULT;
     public static int tabsTitleType = TITLE_TYPE_MIX;
