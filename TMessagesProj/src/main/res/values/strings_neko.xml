@@ -335,6 +335,7 @@
     <string name="GeminiInvalidBaseUrl">Enter an HTTPS base URL without credentials, query, or fragment.</string>
     <string name="GeminiInvalidModel">Enter a model ID such as gemini-3.5-flash-lite.</string>
     <string name="GeminiSaveFailed">Could not store the API key securely.</string>
+    <string name="GeminiKeySessionOnly">Secure storage is unavailable. The Gemini API key will be kept until the app closes.</string>
     <string name="GeminiConfirmHost">Translations and your key will be sent to %1$s. Save this endpoint?</string>
     <string name="GeminiMissingKey">Add an API key in Gemini settings.</string>
     <string name="GeminiRequestFailed">Gemini translation request failed.</string>

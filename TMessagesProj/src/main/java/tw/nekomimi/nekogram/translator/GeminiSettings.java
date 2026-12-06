@@ -6,12 +6,14 @@ import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import org.telegram.messenger.ApplicationLoader;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.util.Map;
 import java.util.UUID;
 
 import javax.crypto.Cipher;
@@ -25,9 +27,14 @@ public final class GeminiSettings {
     public static final String DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
     public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
     private static final String KEY_ALIAS = "neko_gemini_api_key";
-    private static Config current;
+    private static final Object METADATA_LOCK = new Object();
+    private static volatile Metadata metadata;
+    private static String apiKey;
+    private static boolean keyPersisted;
 
     private GeminiSettings() {}
+
+    private record Metadata(HttpUrl baseUrl, String model, String revision) {}
 
     public record Config(HttpUrl baseUrl, String model, String apiKey, String revision) {
         public HttpUrl endpoint() {
@@ -41,24 +48,61 @@ public final class GeminiSettings {
     }
 
     public static synchronized Config get() {
-        if (current == null) {
-            SharedPreferences preferences = preferences();
-            String key = "";
+        Metadata settings = metadata();
+        if (apiKey == null) {
+            apiKey = "";
             if (Build.VERSION.SDK_INT >= 23) {
-                String encrypted = preferences.getString("key", "");
-                if (!encrypted.isEmpty()) {
-                    try {
-                        key = decode(encrypted);
-                    } catch (GeneralSecurityException | IllegalArgumentException ignored) {
-                        // A restored preference may no longer have its device key.
+                try {
+                    String encrypted = preferences().getString("key", "");
+                    if (!encrypted.isEmpty()) {
+                        apiKey = decode(encrypted);
+                        keyPersisted = true;
                     }
+                } catch (GeneralSecurityException | RuntimeException e) {
+                    // Restoring app data does not restore the device's KeyStore.
+                    Log.w("GeminiSettings", "Could not recover the saved Gemini key");
                 }
             }
-            current = new Config(HttpUrl.get(preferences.getString("baseUrl", DEFAULT_BASE_URL)),
-                    preferences.getString("model", DEFAULT_MODEL), key,
-                    preferences.getString("revision", "default"));
         }
-        return current;
+        return new Config(settings.baseUrl(), settings.model(), apiKey, settings.revision());
+    }
+
+    public static String revision() {
+        return metadata().revision();
+    }
+
+    public static String model() {
+        return metadata().model();
+    }
+
+    private static Metadata metadata() {
+        synchronized (METADATA_LOCK) {
+            if (metadata != null) {
+                return metadata;
+            }
+            HttpUrl baseUrl = HttpUrl.get(DEFAULT_BASE_URL);
+            String model = DEFAULT_MODEL;
+            String revision = "default";
+            try {
+                Map<String, ?> stored = preferences().getAll();
+                if (stored.get("baseUrl") instanceof String url) {
+                    baseUrl = parseBaseUrl(url);
+                }
+                if (stored.get("model") instanceof String id) {
+                    model = parseModel(id);
+                }
+                if (stored.get("revision") instanceof String id) {
+                    revision = id;
+                }
+            } catch (RuntimeException e) {
+                Log.w("GeminiSettings", "Using defaults for unreadable Gemini settings");
+                baseUrl = HttpUrl.get(DEFAULT_BASE_URL);
+                model = DEFAULT_MODEL;
+                revision = UUID.randomUUID().toString();
+            }
+            metadata = new Metadata(baseUrl, model, revision);
+            return metadata;
+        }
     }
 
     public static HttpUrl parseBaseUrl(String value) {
@@ -88,25 +132,37 @@ public final class GeminiSettings {
         return model;
     }
 
-    public static synchronized void save(HttpUrl baseUrl, String model, String apiKey) throws GeneralSecurityException {
+    public static synchronized boolean save(HttpUrl baseUrl, String model, String value) {
         Config previous = get();
-        String key = apiKey.trim();
-        if (previous.baseUrl().equals(baseUrl) && previous.model().equals(model) && previous.apiKey().equals(key)) {
-            return;
+        String key = value.trim();
+        boolean same = previous.baseUrl().equals(baseUrl) && previous.model().equals(model) && previous.apiKey().equals(key);
+        if (same && keyPersisted) {
+            return true;
         }
-        String revision = UUID.randomUUID().toString();
+        String revision = same ? previous.revision() : UUID.randomUUID().toString();
         SharedPreferences.Editor editor = preferences().edit().putString("baseUrl", baseUrl.toString())
                 .putString("model", model).putString("revision", revision);
+        String encrypted = null;
         if (!key.isEmpty() && Build.VERSION.SDK_INT >= 23) {
-            editor.putString("key", encode(key));
+            try {
+                encrypted = encode(key);
+            } catch (GeneralSecurityException | RuntimeException e) {
+                Log.w("GeminiSettings", "Keeping the Gemini key in this session because encryption failed");
+            }
+        }
+        if (encrypted != null) {
+            editor.putString("key", encrypted);
         } else {
             editor.remove("key");
         }
         editor.apply();
-        current = new Config(baseUrl, model, key, revision);
+        apiKey = key;
+        keyPersisted = encrypted != null;
+        metadata = new Metadata(baseUrl, model, revision);
+        return key.isEmpty() || keyPersisted;
     }
 
-    private static SecretKey deviceKey() throws GeneralSecurityException {
+    private static SecretKey deviceKey(boolean create) throws GeneralSecurityException {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         try {
             store.load(null);
@@ -116,6 +172,9 @@ public final class GeminiSettings {
         SecretKey key = (SecretKey) store.getKey(KEY_ALIAS, null);
         if (key != null) {
             return key;
+        }
+        if (!create) {
+            throw new GeneralSecurityException("Missing Gemini encryption key");
         }
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -127,7 +186,7 @@ public final class GeminiSettings {
 
     private static String encode(String key) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, deviceKey());
+        cipher.init(Cipher.ENCRYPT_MODE, deviceKey(true));
         return Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":"
                 + Base64.encodeToString(cipher.doFinal(key.getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
     }
@@ -138,7 +197,7 @@ public final class GeminiSettings {
             throw new IllegalArgumentException();
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, deviceKey(),
+        cipher.init(Cipher.DECRYPT_MODE, deviceKey(false),
                 new GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)));
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }

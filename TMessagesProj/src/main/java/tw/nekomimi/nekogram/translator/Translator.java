@@ -301,7 +301,7 @@ public class Translator {
     }
 
     public static String cacheLanguage(String language) {
-        return language != null && isGemini() ? language + "|gemini|" + GeminiSettings.get().revision() : language;
+        return language != null && isGemini() ? language + "|gemini|" + GeminiSettings.revision() : language;
     }
 
     public static String displayLanguage(String storedLanguage) {

@@ -255,6 +255,12 @@ public class ApplicationLoader extends Application {
     }
 
     @Override
+    protected void attachBaseContext(Context base) {
+        StartupCrashReporter.install(base);
+        super.attachBaseContext(base);
+    }
+
+    @Override
     public void onCreate() {
         applicationLoaderInstance = this;
         try {
@@ -266,6 +272,8 @@ public class ApplicationLoader extends Application {
         super.onCreate();
 
         AnalyticsHelper.start(this);
+        // Crashlytics can install its own handler during initialization.
+        StartupCrashReporter.install(this);
         ComponentsHelper.fixComponents(this);
 
         if (BuildVars.LOGS_ENABLED) {
@@ -301,7 +309,8 @@ public class ApplicationLoader extends Application {
         try {
             ConnectionsManager.native_setJava(false);
         } catch (UnsatisfiedLinkError error) {
-            throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
+            throw new IllegalStateException("Can't load native libraries " + Build.CPU_ABI
+                    + " lookup folder " + NativeLoader.getAbiFolder() + "\n" + NativeLoader.log, error);
         }
         new ForegroundDetector(this) {
             @Override

@@ -68,8 +68,8 @@ jobs:
           import re
           from pathlib import Path
 
-          api_id = os.environ.get("TELEGRAM_API_ID", "")
-          api_hash = os.environ.get("TELEGRAM_API_HASH", "")
+          api_id = os.environ.get("TELEGRAM_API_ID", "").strip()
+          api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
           target = Path("TMessagesProj/src/main/java/tw/nekomimi/nekogram/Extra.java")
           source = Path(str(target) + ".example").read_text(encoding="utf-8")
           if api_id or api_hash:
@@ -77,8 +77,13 @@ jobs:
                       or int(api_id) > 2147483647
                       or not re.fullmatch(r"[a-fA-F0-9]{32}", api_hash)):
                   raise SystemExit("Set both TELEGRAM_API_ID and TELEGRAM_API_HASH to valid Telegram API credentials.")
-              source = source.replace('APP_ID = 0;', f'APP_ID = {api_id};', 1)
-              source = source.replace('APP_HASH = "";', f'APP_HASH = "{api_hash}";', 1)
+              for placeholder, replacement in (
+                  ('APP_ID = 0;', f'APP_ID = {api_id};'),
+                  ('APP_HASH = "";', f'APP_HASH = "{api_hash}";'),
+              ):
+                  if source.count(placeholder) != 1:
+                      raise SystemExit("The Telegram API credential template no longer matches Extra.java.example.")
+                  source = source.replace(placeholder, replacement, 1)
           else:
               print("Telegram API credentials are absent. This APK is for compilation and installation checks.")
           target.write_text(source, encoding="utf-8")
@@ -112,7 +117,7 @@ jobs:
           apk="${apks[0]}"
           "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/tg-custom-apk-entries.txt"
-          grep -Eq '^lib/arm64-v8a/.+\.so$' "$RUNNER_TEMP/tg-custom-apk-entries.txt"
+          grep -Eq '^lib/arm64-v8a/libneko\.[0-9]+\.so$' "$RUNNER_TEMP/tg-custom-apk-entries.txt"
           mkdir -p dist
           cp "$apk" "dist/tg-custom-debug-$APK_ARCHITECTURE.apk"
 

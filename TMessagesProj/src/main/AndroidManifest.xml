@@ -830,6 +830,8 @@ e            <intent-filter>
 
         <meta-data android:name="android.max_aspect" android:value="2.5" />
 
+        <!-- The application initializes optional Firebase services with validated options. -->
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:node="remove" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/notification" />
 
     </application>

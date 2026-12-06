@@ -14,7 +14,6 @@ import androidx.collection.LongSparseArray;
 
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
-import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 
 import org.json.JSONArray;
@@ -1550,7 +1549,10 @@ public class PushListenerController {
             Utilities.globalQueue.postRunnable(() -> {
                 try {
                     SharedConfig.pushStringGetTimeStart = SystemClock.elapsedRealtime();
-                    FirebaseApp.initializeApp(ApplicationLoader.applicationContext);
+                    if (OptionalFirebase.get(ApplicationLoader.applicationContext) == null) {
+                        registrationFailed();
+                        return;
+                    }
                     FirebaseMessaging.getInstance().getToken()
                             .addOnCompleteListener(task -> {
                                 SharedConfig.pushStringGetTimeEnd = SystemClock.elapsedRealtime();
@@ -1558,8 +1560,7 @@ public class PushListenerController {
                                     if (BuildVars.LOGS_ENABLED) {
                                         FileLog.d("Failed to get regid");
                                     }
-                                    SharedConfig.pushStringStatus = "__FIREBASE_FAILED__";
-                                    PushListenerController.sendRegistrationToServer(getPushType(), null);
+                                    registrationFailed();
                                     return;
                                 }
                                 String token = task.getResult();
@@ -1567,10 +1568,16 @@ public class PushListenerController {
                                     PushListenerController.sendRegistrationToServer(getPushType(), token);
                                 }
                             });
-                } catch (Throwable e) {
+                } catch (RuntimeException | LinkageError e) {
                     FileLog.e(e);
+                    registrationFailed();
                 }
             });
+        }
+
+        private void registrationFailed() {
+            SharedConfig.pushStringStatus = "__FIREBASE_FAILED__";
+            PushListenerController.sendRegistrationToServer(getPushType(), null);
         }
 
         @Override
@@ -1579,8 +1586,8 @@ public class PushListenerController {
                 try {
                     int resultCode = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ApplicationLoader.applicationContext);
                     hasServices = resultCode == ConnectionResult.SUCCESS &&
-                            !FirebaseApp.getApps(ApplicationLoader.applicationContext).isEmpty();
-                } catch (Exception e) {
+                            OptionalFirebase.get(ApplicationLoader.applicationContext) != null;
+                } catch (RuntimeException | LinkageError e) {
                     FileLog.e(e);
                     hasServices = false;
                 }

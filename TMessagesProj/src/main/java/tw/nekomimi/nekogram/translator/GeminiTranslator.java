@@ -42,20 +42,14 @@ final class GeminiTranslator {
     private static final Map<Batch, List<Query>> QUEUE = new LinkedHashMap<>();
     private static boolean scheduled;
 
-    private record Batch(GeminiSettings.Config config, String language) {}
+    private record Batch(String revision, String language) {}
     private record Query(Batch batch, String text) {}
     private record Listener(String source, Translator.TranslateCallBack callback) {}
 
     private GeminiTranslator() {}
 
     static synchronized void translate(String text, String source, String language, Translator.TranslateCallBack callback) {
-        GeminiSettings.Config config = GeminiSettings.get();
-        if (config.apiKey().isEmpty()) {
-            callback.onError(new IOException(LocaleController.getString(R.string.GeminiMissingKey)));
-            return;
-        }
-
-        Query query = new Query(new Batch(config, language), text);
+        Query query = new Query(new Batch(GeminiSettings.revision(), language), text);
         Listener listener = new Listener(source, callback);
         if (text.trim().isEmpty()) {
             deliver(query, Collections.singletonList(listener), text, null);
@@ -100,7 +94,14 @@ final class GeminiTranslator {
             if (!isCurrent(batch)) {
                 throw new Translator.StaleTranslationException();
             }
-            translations = fetch(batch, queries);
+            GeminiSettings.Config config = GeminiSettings.get();
+            if (!batch.revision().equals(config.revision())) {
+                throw new Translator.StaleTranslationException();
+            }
+            if (config.apiKey().isEmpty()) {
+                throw new IOException(LocaleController.getString(R.string.GeminiMissingKey));
+            }
+            translations = fetch(config, batch.language(), queries);
         } catch (Exception error) {
             for (Query query : queries) {
                 finish(query, null, error);
@@ -114,11 +115,11 @@ final class GeminiTranslator {
         }
     }
 
-    private static String[] fetch(Batch batch, List<Query> queries) throws Exception {
+    private static String[] fetch(GeminiSettings.Config config, String language, List<Query> queries) throws Exception {
         int count = queries.size();
-        JSONObject source = new JSONObject().put("targetLanguage", batch.language());
+        JSONObject source = new JSONObject().put("targetLanguage", language);
         JSONObject generation = new JSONObject();
-        String model = batch.config().model();
+        String model = config.model();
         if (model.equals("gemini-2.5-flash-lite") || model.equals("gemini-2.5-flash")) {
             generation.put("thinkingConfig", new JSONObject().put("thinkingBudget", 0));
         } else if (model.equals("gemini-3-flash-preview") || model.matches("gemini-3\\.[0-9]+-flash-lite(?:-preview)?")) {
@@ -147,8 +148,8 @@ final class GeminiTranslator {
         if (generation.length() != 0) {
             body.put("generationConfig", generation);
         }
-        Request request = new Request.Builder().url(batch.config().endpoint())
-                .header("x-goog-api-key", batch.config().apiKey())
+        Request request = new Request.Builder().url(config.endpoint())
+                .header("x-goog-api-key", config.apiKey())
                 .post(RequestBody.create(body.toString(), JSON)).build();
 
         String result;
@@ -209,7 +210,7 @@ final class GeminiTranslator {
 
     private static boolean isCurrent(Batch batch) {
         return Translator.isGemini()
-                && batch.config().revision().equals(GeminiSettings.get().revision());
+                && batch.revision().equals(GeminiSettings.revision());
     }
 
     private static synchronized void finish(Query query, String translation, Throwable error) {

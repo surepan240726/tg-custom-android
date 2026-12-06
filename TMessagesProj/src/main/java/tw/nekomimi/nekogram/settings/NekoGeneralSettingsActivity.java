@@ -29,7 +29,6 @@ import org.telegram.ui.Cells.TextCheckCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
 import org.telegram.ui.Cells.TextSettingsCell;
 
-import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -264,10 +263,12 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
             }
             Runnable save = () -> {
                 try {
-                    GeminiSettings.save(endpoint, modelId, apiKey);
+                    if (!GeminiSettings.save(endpoint, modelId, apiKey)) {
+                        Toast.makeText(context, LocaleController.getString(R.string.GeminiKeySessionOnly), Toast.LENGTH_LONG).show();
+                    }
                     listAdapter.notifyItemChanged(geminiSettingsRow, PARTIAL);
                     dialog.dismiss();
-                } catch (GeneralSecurityException error) {
+                } catch (RuntimeException error) {
                     Toast.makeText(context, LocaleController.getString(R.string.GeminiSaveFailed), Toast.LENGTH_LONG).show();
                 }
             };
@@ -404,7 +405,7 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
                         }
                         textCell.setTextAndValue(LocaleController.getString(R.string.TranslationTarget), value, partial, divider);
                     } else if (position == geminiSettingsRow) {
-                        textCell.setTextAndValue(LocaleController.getString(R.string.GeminiSettings), GeminiSettings.get().model(), partial, divider);
+                        textCell.setTextAndValue(LocaleController.getString(R.string.GeminiSettings), GeminiSettings.model(), partial, divider);
                     } else if (position == deepLFormalityRow) {
                         String value = switch (NekoConfig.deepLFormality) {
                             case DeepLTranslator.FORMALITY_DEFAULT ->

@@ -348,6 +348,11 @@ add_library(${NATIVE_LIB} SHARED
 target_compile_options(${NATIVE_LIB} PUBLIC
         -ffast-math -Os -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
 
+# Debug APKs are signed by the local or CI Android debug key.
+if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set_property(SOURCE jni.c APPEND PROPERTY COMPILE_DEFINITIONS NEKO_LOCAL_DEBUG_APK)
+endif()
+
 target_compile_definitions(${NATIVE_LIB} PUBLIC
         BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD FIXED_POINT USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
 

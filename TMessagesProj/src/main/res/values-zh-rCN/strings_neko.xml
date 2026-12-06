@@ -322,6 +322,7 @@
     <string name="GeminiInvalidBaseUrl">请输入不含凭据、查询参数或片段的 HTTPS Base URL。</string>
     <string name="GeminiInvalidModel">请输入模型 ID，例如 gemini-3.5-flash-lite。</string>
     <string name="GeminiSaveFailed">无法安全保存 API Key。</string>
+    <string name="GeminiKeySessionOnly">安全存储不可用。Gemini API Key 仅保留到本次应用关闭。</string>
     <string name="GeminiConfirmHost">译文请求和密钥将发送到 %1$s。是否保存此接口？</string>
     <string name="GeminiMissingKey">请在 Gemini 设置中填写 API Key。</string>
     <string name="GeminiRequestFailed">Gemini 翻译请求失败。</string>

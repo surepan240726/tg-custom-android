@@ -3,14 +3,15 @@ package tw.nekomimi.nekogram.helpers;
 import android.app.Application;
 import android.content.SharedPreferences;
 import android.os.Bundle;
+import android.util.Log;
 
-import com.google.firebase.FirebaseApp;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.OptionalFirebase;
 import org.telegram.messenger.Utilities;
 
 import java.util.HashMap;
@@ -28,7 +29,19 @@ public class AnalyticsHelper {
     public static String userId = null;
 
     public static void start(Application application) {
-        firebaseConfigured = !FirebaseApp.getApps(application).isEmpty();
+        try {
+            startIfConfigured(application);
+        } catch (RuntimeException | LinkageError e) {
+            firebaseConfigured = false;
+            firebaseAnalytics = null;
+            analyticsDisabled = true;
+            sendBugReport = false;
+            Log.w("TgFirebase", "Optional analytics initialization failed", e);
+        }
+    }
+
+    private static void startIfConfigured(Application application) {
+        firebaseConfigured = OptionalFirebase.get(application) != null;
         if (!firebaseConfigured) {
             analyticsDisabled = true;
             sendBugReport = false;

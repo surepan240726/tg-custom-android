@@ -12,11 +12,17 @@
 
 工作流使用 Gradle 缓存和按架构区分的 ccache。构建结束后会检查 APK 签名与 ARM64 原生库，再上传成品。
 
+## 查看启动崩溃日志
+
+如果点击图标后应用退出，在三星手机的 **我的文件 → 下载** 查看 `tg_crash.txt`。Android 10 起，客户端通过系统下载集合写入；较旧设备需要已授予存储权限。公开下载目录不可写时，客户端会尝试保存在应用私有目录。系统允许时，日志也会复制到剪贴板。
+
+日志记录 Java 未捕获异常的完整堆栈。原生信号或系统直接结束进程时，Java 崩溃处理器无法生成日志。
+
 ## 使用 Gemini 翻译
 
 在客户端进入 **Nekogram 设置 → 常规 → 翻译提供商**，选择 **Gemini**，然后打开出现的 **Gemini 设置**。
 
-- **API Key** 在手机端输入。Android 6 起通过 Android Keystore 加密保存，Android 5 只在当前会话保留。
+- **API Key** 在手机端输入。Android 6 起通过 Android Keystore 加密保存。Android 5 或设备无法加密时，只在当前会话保留。
 - **Base URL** 默认是 `https://generativelanguage.googleapis.com/v1beta`。兼容 Gemini API 的自定义 HTTPS 地址请填到版本路径，例如 `https://proxy.example/v1beta`，客户端会拼接 `/models/<模型>:generateContent`。更换接收密钥的主机或端口时会显示确认。
 - **模型** 默认 `gemini-3.5-flash-lite`，使用最低思考档 `MINIMAL`。也可在候选项中选择其他 Flash-Lite 模型或直接输入模型 ID。`gemini-2.5-flash-lite` 使用零思考预算。
 
