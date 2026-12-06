@@ -3,8 +3,10 @@ package org.telegram.messenger;
 import android.content.Context;
 import android.content.res.Resources;
 import android.icu.text.Collator;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
+import android.util.LruCache;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
@@ -47,6 +49,7 @@ public class TranslateController extends BaseController {
     private static final int MAX_SYMBOLS_PER_REQUEST = 25000;
     private static final int MAX_MESSAGES_PER_REQUEST = 20;
     private static final int GROUPING_TRANSLATIONS_TIMEOUT = 80;
+    private static final long GEMINI_CHAT_RECHECK_MS = 30_000;
 
     private final Set<Long> translatingDialogs = new HashSet<>();
     private final Set<Long> translatableDialogs = new HashSet<>();
@@ -55,6 +58,11 @@ public class TranslateController extends BaseController {
     private final HashMap<Long, String> detectedDialogLanguage = new HashMap<>();
     private final HashMap<Long, HashMap<Integer, MessageObject>> keptReplyMessageObjects = new HashMap<>();
     private final Set<Long> hideTranslateDialogs = new HashSet<>();
+    private final Set<GeminiChatRequest> geminiPending = Collections.synchronizedSet(new HashSet<>());
+    private final LruCache<GeminiChatRequest, Long> geminiFailed = new LruCache<>(512);
+    private long nextGeminiErrorBulletin;
+
+    private record GeminiChatRequest(long dialogId, int messageId, String cacheLanguage, String source) {}
 
     static class TranslatableDecision {
         Set<Integer> certainlyTranslatable = new HashSet<>();
@@ -519,10 +527,23 @@ public class TranslateController extends BaseController {
         if (onScreen && isTranslatingDialog(dialogId)) {
             final MessageObject finalMessageObject = messageObject;
             if (finalMessageObject.messageOwner.translatedText == null || !Translator.matchesCachedLanguage(finalMessageObject.messageOwner.translatedToLanguage, language)) {
+                if (finalMessageObject.getId() < 0) {
+                    return;
+                }
+                final GeminiChatRequest gemini = Translator.isGemini() ? geminiRequest(finalMessageObject, language) : null;
+                if (gemini != null) {
+                    if (Translator.isUserRestrictedLanguage(finalMessageObject.messageOwner.originalLanguage)) {
+                        return;
+                    }
+                    Long retryAt = geminiFailed.get(gemini);
+                    if ((retryAt != null && retryAt > SystemClock.elapsedRealtime()) || !geminiPending.add(gemini)) {
+                        return;
+                    }
+                }
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslating, finalMessageObject);
-                pushToTranslate(finalMessageObject, language, (text, sLang, lang) -> {
+                pushToTranslate(finalMessageObject, language, gemini, (text, sLang, lang) -> {
                     finalMessageObject.messageOwner.originalLanguage = sLang;
-                    if (sLang != null && (sLang.equals(lang) || Translator.isLanguageRestricted(sLang))) {
+                    if (gemini == null && sLang != null && (sLang.equals(lang) || Translator.isLanguageRestricted(sLang))) {
                         getMessagesStorage().updateMessageCustomParams(dialogId, finalMessageObject.messageOwner);
                         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslated, finalMessageObject);
                         return;
@@ -631,6 +652,8 @@ public class TranslateController extends BaseController {
         keptReplyMessageObjects.clear();
         hideTranslateDialogs.clear();
         loadingTranslations.clear();
+        geminiPending.clear();
+        geminiFailed.evictAll();
     }
 
     private ArrayList<Integer> pendingLanguageChecks = new ArrayList<>();
@@ -744,6 +767,7 @@ public class TranslateController extends BaseController {
     private void pushToTranslate(
         MessageObject message,
         String language,
+        GeminiChatRequest gemini,
         Utilities.Callback3<TLRPC.TL_textWithEntities, String, String> callback
     ) {
         if (message == null || message.getId() < 0 || callback == null) {
@@ -756,6 +780,10 @@ public class TranslateController extends BaseController {
         Translator.translate(sourceText, message.messageOwner.originalLanguage, language, new Translator.TranslateCallBack() {
             @Override
             public void onSuccess(String translation, String sourceLanguage, String targetLanguage) {
+                if (gemini != null) {
+                    geminiPending.remove(gemini);
+                    geminiFailed.remove(gemini);
+                }
                 if (!TextUtils.equals(sourceText, message.messageOwner.message) || !isTranslatingDialog(dialogId)
                         || !TextUtils.equals(language, Translator.getTargetLanguage(getDialogTranslateTo(dialogId)))) {
                     return;
@@ -766,20 +794,52 @@ public class TranslateController extends BaseController {
 
             @Override
             public void onError(Throwable t) {
+                if (gemini != null) {
+                    geminiPending.remove(gemini);
+                    if (!(t instanceof Translator.StaleTranslationException) && isTranslatingDialog(dialogId)
+                            && gemini.equals(geminiRequest(message, Translator.getTargetLanguage(getDialogTranslateTo(dialogId))))) {
+                        rememberGeminiFailure(gemini, t);
+                    }
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messageTranslating, message);
+                    return;
+                }
                 if (t instanceof Translator.StaleTranslationException || !isTranslatingDialog(dialogId)) {
                     return;
                 }
                 toggleTranslatingDialog(dialogId, false);
                 NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR,
-                        Translator.isGemini() && t.getLocalizedMessage() != null ? t.getLocalizedMessage() :
-                                LocaleController.getString(t instanceof Http429Exception ? R.string.TranslationFailedAlert1 : R.string.TranslationFailedAlert2));
+                        LocaleController.getString(t instanceof Http429Exception ? R.string.TranslationFailedAlert1 : R.string.TranslationFailedAlert2));
             }
         });
     }
 
+    private GeminiChatRequest geminiRequest(MessageObject message, String language) {
+        return new GeminiChatRequest(message.getDialogId(), message.getId(), Translator.cacheLanguage(language), message.messageOwner.message);
+    }
+
+    private void rememberGeminiFailure(GeminiChatRequest request, Throwable error) {
+        long now = SystemClock.elapsedRealtime();
+        boolean retryable = Translator.canRetryGeminiChat(error);
+        boolean firstFailure = geminiFailed.put(request, now + GEMINI_CHAT_RECHECK_MS) == null;
+        if (retryable && firstFailure) {
+            long dialogId = request.dialogId();
+            AndroidUtilities.runOnUIThread(() -> {
+                if (Translator.isGemini() && isTranslatingDialog(dialogId)) {
+                    NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.chatTranslationRetry, dialogId);
+                }
+            }, GEMINI_CHAT_RECHECK_MS);
+        } else if (!retryable && now >= nextGeminiErrorBulletin) {
+            nextGeminiErrorBulletin = now + GEMINI_CHAT_RECHECK_MS;
+            String text = error.getLocalizedMessage();
+            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR,
+                    text == null ? LocaleController.getString(R.string.GeminiRequestFailed) : text);
+        }
+    }
+
     public boolean isTranslating(MessageObject messageObject) {
         synchronized (this) {
-            return messageObject != null && loadingTranslations.contains(messageObject.getId()) && isTranslatingDialog(messageObject.getDialogId());
+            return messageObject != null && isTranslatingDialog(messageObject.getDialogId())
+                    && (loadingTranslations.contains(messageObject.getId()) || isLoadingGemini(messageObject));
         }
     }
 
@@ -791,18 +851,23 @@ public class TranslateController extends BaseController {
             return false;
         }
         synchronized (this) {
-            if (loadingTranslations.contains(messageObject.getId())) {
+            if (loadingTranslations.contains(messageObject.getId()) || isLoadingGemini(messageObject)) {
                 return true;
             }
             if (group != null) {
                 for (MessageObject message : group.messages) {
-                    if (loadingTranslations.contains(message.getId())) {
+                    if (loadingTranslations.contains(message.getId()) || isLoadingGemini(message)) {
                         return true;
                     }
                 }
             }
         }
         return false;
+    }
+
+    private boolean isLoadingGemini(MessageObject message) {
+        return Translator.isGemini() && message.messageOwner != null
+                && geminiPending.contains(geminiRequest(message, Translator.getTargetLanguage(getDialogTranslateTo(message.getDialogId()))));
     }
 
     public void cancelAllTranslations() {

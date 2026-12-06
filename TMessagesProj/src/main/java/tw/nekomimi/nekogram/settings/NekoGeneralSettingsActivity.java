@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
@@ -229,6 +230,15 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
         model.setOnClickListener(view -> model.showDropDown());
         fields.addView(model);
 
+        EditText prompt = new EditText(context);
+        prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        prompt.setMinLines(3);
+        prompt.setMaxLines(6);
+        prompt.setGravity(Gravity.TOP | Gravity.START);
+        prompt.setHint(R.string.GeminiSystemPrompt);
+        prompt.setText(saved.prompt());
+        fields.addView(prompt);
+
         ScrollView scroll = new ScrollView(context);
         scroll.addView(fields);
         AlertDialog dialog = new AlertDialog.Builder(context, resourcesProvider)
@@ -263,7 +273,7 @@ public class NekoGeneralSettingsActivity extends BaseNekoSettingsActivity {
             }
             Runnable save = () -> {
                 try {
-                    if (!GeminiSettings.save(endpoint, modelId, apiKey)) {
+                    if (!GeminiSettings.save(endpoint, modelId, apiKey, prompt.getText().toString())) {
                         Toast.makeText(context, LocaleController.getString(R.string.GeminiKeySessionOnly), Toast.LENGTH_LONG).show();
                     }
                     listAdapter.notifyItemChanged(geminiSettingsRow, PARTIAL);

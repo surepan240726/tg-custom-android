@@ -121,17 +121,23 @@ public class Translator {
         if (lang.equals(toLang)) {
             return true;
         }
-        boolean restricted = false;
+        return isUserRestrictedLanguage(lang);
+    }
+
+    public static boolean isUserRestrictedLanguage(String lang) {
+        if (lang == null || lang.equals("und")) {
+            return false;
+        }
+        lang = stripLanguageCode(lang);
         for (String language : NekoConfig.restrictedLanguages) {
             if (language.contains("_")) {
                 language = language.substring(0, language.indexOf("_"));
             }
             if (language.equals(lang)) {
-                restricted = true;
-                break;
+                return true;
             }
         }
-        return restricted;
+        return false;
     }
 
     public static Pair<ArrayList<String>, ArrayList<String>> getProviders() {
@@ -298,6 +304,10 @@ public class Translator {
 
     public static boolean isGemini() {
         return PROVIDER_GEMINI.equals(NekoConfig.translationProvider);
+    }
+
+    public static boolean canRetryGeminiChat(Throwable error) {
+        return GeminiTranslator.canRetryChat(error);
     }
 
     public static String cacheLanguage(String language) {

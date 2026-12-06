@@ -2790,6 +2790,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         getNotificationCenter().addObserver(this, NotificationCenter.dialogIsTranslatable);
         getNotificationCenter().addObserver(this, NotificationCenter.messageTranslated);
         getNotificationCenter().addObserver(this, NotificationCenter.messageTranslating);
+        getNotificationCenter().addObserver(this, NotificationCenter.chatTranslationRetry);
         getNotificationCenter().addObserver(this, NotificationCenter.onReceivedChannelDifference);
         getNotificationCenter().addObserver(this, NotificationCenter.storiesUpdated);
         getNotificationCenter().addObserver(this, NotificationCenter.channelRecommendationsLoaded);
@@ -3216,6 +3217,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         getNotificationCenter().removeObserver(this, NotificationCenter.dialogIsTranslatable);
         getNotificationCenter().removeObserver(this, NotificationCenter.messageTranslated);
         getNotificationCenter().removeObserver(this, NotificationCenter.messageTranslating);
+        getNotificationCenter().removeObserver(this, NotificationCenter.chatTranslationRetry);
         getNotificationCenter().removeObserver(this, NotificationCenter.onReceivedChannelDifference);
         getNotificationCenter().removeObserver(this, NotificationCenter.storiesUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.channelRecommendationsLoaded);
@@ -23205,6 +23207,10 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             updateMessageTranslation(messageObject);
             if (args.length > 1 && (boolean) args[1]) {
                 checkTranslation(true);
+            }
+        } else if (id == NotificationCenter.chatTranslationRetry) {
+            if (!isPaused && getDialogId() == (long) args[0]) {
+                checkTranslation(false);
             }
         } else if (id == NotificationCenter.messageTranslating) {
             MessageObject messageObject = (MessageObject) args[0];

@@ -11,6 +11,7 @@ if (file('google-services.json').isFile() || file('src/debug/google-services.jso
 }
 
 def apkAbi = providers.gradleProperty('apkAbi').orNull
+def ciDebugKeystore = providers.environmentVariable('TG_CUSTOM_DEBUG_KEYSTORE').orNull
 
 dependencies {
     implementation project(':TMessagesProj')
@@ -32,6 +33,15 @@ android {
     }
 
     signingConfigs {
+        if (ciDebugKeystore != null) {
+            ciDebug {
+                storeFile file(ciDebugKeystore)
+                storeType 'PKCS12'
+                storePassword 'android'
+                keyAlias 'tg-custom-debug'
+                keyPassword 'android'
+            }
+        }
         if (localProperties.getProperty("storeFile") != null) {
             sign {
                 storeFile file(localProperties.getProperty("storeFile"))
@@ -44,7 +54,9 @@ android {
 
     buildTypes {
         debug {
-            if (localProperties.getProperty("storeFile") != null) {
+            if (ciDebugKeystore != null) {
+                signingConfig signingConfigs.ciDebug
+            } else if (localProperties.getProperty("storeFile") != null) {
                 signingConfig signingConfigs.sign
             }
             applicationIdSuffix ".beta"

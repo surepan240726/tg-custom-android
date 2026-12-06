@@ -330,6 +330,7 @@
     <string name="GeminiApiKey">API key (masked)</string>
     <string name="GeminiBaseUrl">HTTPS base URL</string>
     <string name="GeminiModel">Model ID</string>
+    <string name="GeminiSystemPrompt">Custom system prompt (optional)</string>
     <string name="GeminiSettingsAbout">Enter the API key, base URL including the API version path, and model ID. A blank URL or model uses the default. On Android 5 the key lasts only for this session.</string>
     <string name="GeminiInvalidKey">Enter a key without spaces or control characters.</string>
     <string name="GeminiInvalidBaseUrl">Enter an HTTPS base URL without credentials, query, or fragment.</string>
@@ -340,4 +341,5 @@
     <string name="GeminiMissingKey">Add an API key in Gemini settings.</string>
     <string name="GeminiRequestFailed">Gemini translation request failed.</string>
     <string name="GeminiInvalidResponse">Gemini returned an incomplete translation.</string>
+    <string name="GeminiUntranslated">Gemini returned untranslated text. Try again.</string>
 </resources>

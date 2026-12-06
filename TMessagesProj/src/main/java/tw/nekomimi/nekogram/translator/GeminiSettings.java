@@ -26,6 +26,7 @@ import okhttp3.HttpUrl;
 public final class GeminiSettings {
     public static final String DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
     public static final String DEFAULT_MODEL = "gemini-3.5-flash-lite";
+    private static final String CACHE_VERSION = "2:";
     private static final String KEY_ALIAS = "neko_gemini_api_key";
     private static final Object METADATA_LOCK = new Object();
     private static volatile Metadata metadata;
@@ -34,9 +35,13 @@ public final class GeminiSettings {
 
     private GeminiSettings() {}
 
-    private record Metadata(HttpUrl baseUrl, String model, String revision) {}
+    private record Metadata(HttpUrl baseUrl, String model, String prompt, String storedRevision) {
+        String revision() {
+            return CACHE_VERSION + storedRevision;
+        }
+    }
 
-    public record Config(HttpUrl baseUrl, String model, String apiKey, String revision) {
+    public record Config(HttpUrl baseUrl, String model, String apiKey, String prompt, String revision) {
         public HttpUrl endpoint() {
             return baseUrl.newBuilder().addPathSegment("models")
                     .addPathSegment(model + ":generateContent").build();
@@ -64,7 +69,7 @@ public final class GeminiSettings {
                 }
             }
         }
-        return new Config(settings.baseUrl(), settings.model(), apiKey, settings.revision());
+        return new Config(settings.baseUrl(), settings.model(), apiKey, settings.prompt(), settings.revision());
     }
 
     public static String revision() {
@@ -82,6 +87,7 @@ public final class GeminiSettings {
             }
             HttpUrl baseUrl = HttpUrl.get(DEFAULT_BASE_URL);
             String model = DEFAULT_MODEL;
+            String prompt = "";
             String revision = "default";
             try {
                 Map<String, ?> stored = preferences().getAll();
@@ -94,13 +100,16 @@ public final class GeminiSettings {
                 if (stored.get("revision") instanceof String id) {
                     revision = id;
                 }
+                if (stored.get("prompt") instanceof String customPrompt) {
+                    prompt = customPrompt.trim();
+                }
             } catch (RuntimeException e) {
                 Log.w("GeminiSettings", "Using defaults for unreadable Gemini settings");
                 baseUrl = HttpUrl.get(DEFAULT_BASE_URL);
                 model = DEFAULT_MODEL;
                 revision = UUID.randomUUID().toString();
             }
-            metadata = new Metadata(baseUrl, model, revision);
+            metadata = new Metadata(baseUrl, model, prompt, revision);
             return metadata;
         }
     }
@@ -132,16 +141,18 @@ public final class GeminiSettings {
         return model;
     }
 
-    public static synchronized boolean save(HttpUrl baseUrl, String model, String value) {
+    public static synchronized boolean save(HttpUrl baseUrl, String model, String value, String customPrompt) {
         Config previous = get();
         String key = value.trim();
-        boolean same = previous.baseUrl().equals(baseUrl) && previous.model().equals(model) && previous.apiKey().equals(key);
+        String prompt = customPrompt.trim();
+        boolean same = previous.baseUrl().equals(baseUrl) && previous.model().equals(model)
+                && previous.apiKey().equals(key) && previous.prompt().equals(prompt);
         if (same && keyPersisted) {
             return true;
         }
-        String revision = same ? previous.revision() : UUID.randomUUID().toString();
+        String revision = same ? metadata().storedRevision() : UUID.randomUUID().toString();
         SharedPreferences.Editor editor = preferences().edit().putString("baseUrl", baseUrl.toString())
-                .putString("model", model).putString("revision", revision);
+                .putString("model", model).putString("prompt", prompt).putString("revision", revision);
         String encrypted = null;
         if (!key.isEmpty() && Build.VERSION.SDK_INT >= 23) {
             try {
@@ -158,7 +169,7 @@ public final class GeminiSettings {
         editor.apply();
         apiKey = key;
         keyPersisted = encrypted != null;
-        metadata = new Metadata(baseUrl, model, revision);
+        metadata = new Metadata(baseUrl, model, prompt, revision);
         return key.isEmpty() || keyPersisted;
     }
 

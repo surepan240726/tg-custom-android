@@ -89,6 +89,21 @@ jobs:
           target.write_text(source, encoding="utf-8")
           PY
 
+      - name: Restore persistent debug signing key
+        shell: bash
+        env:
+          TG_CUSTOM_DEBUG_KEYSTORE_BASE64: ${{ secrets.TG_CUSTOM_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -z "$TG_CUSTOM_DEBUG_KEYSTORE_BASE64" ]]; then
+            echo "::error::Set the TG_CUSTOM_DEBUG_KEYSTORE_BASE64 repository secret before building."
+            exit 1
+          fi
+          umask 077
+          keystore="$RUNNER_TEMP/tg-custom-debug.p12"
+          printf '%s' "$TG_CUSTOM_DEBUG_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          keytool -list -storetype PKCS12 -keystore "$keystore" -storepass android -alias tg-custom-debug >/dev/null
+          echo "TG_CUSTOM_DEBUG_KEYSTORE=$keystore" >> "$GITHUB_ENV"
+
       - name: Assemble Debug APK
         shell: bash
         run: |
@@ -115,11 +130,23 @@ jobs:
             exit 1
           fi
           apk="${apks[0]}"
-          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk"
+          signing_report=$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$apk")
+          printf '%s\n' "$signing_report"
+          expected_certificate=$(keytool -exportcert -storetype PKCS12 -keystore "$TG_CUSTOM_DEBUG_KEYSTORE" \
+            -storepass android -alias tg-custom-debug | sha256sum | cut -d ' ' -f 1)
+          if ! grep -Fxq "Signer #1 certificate SHA-256 digest: $expected_certificate" <<< "$signing_report"; then
+            echo "::error::The APK certificate does not match the stored debug signing key."
+            exit 1
+          fi
           unzip -Z1 "$apk" > "$RUNNER_TEMP/tg-custom-apk-entries.txt"
           grep -Eq '^lib/arm64-v8a/libneko\.[0-9]+\.so$' "$RUNNER_TEMP/tg-custom-apk-entries.txt"
           mkdir -p dist
           cp "$apk" "dist/tg-custom-debug-$APK_ARCHITECTURE.apk"
+
+      - name: Remove signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/tg-custom-debug.p12"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
