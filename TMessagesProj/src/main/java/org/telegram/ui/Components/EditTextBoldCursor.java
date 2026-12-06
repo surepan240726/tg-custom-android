@@ -175,52 +175,53 @@ public class EditTextBoldCursor extends EditTextEffects {
     private List<TextWatcher> registeredTextWatchers = new ArrayList<>();
     private boolean isTextWatchersSuppressed = false;
 
-    private static Method canUndoMethod;
-    private static Method canRedoMethod;
     public static boolean disableMarkdown = NekoConfig.disableMarkdownByDefault;
     private boolean showDisableMarkdown = false;
 
-    static {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                canUndoMethod = HiddenApiBypass.getDeclaredMethod(TextView.class, "canUndo");
-                canRedoMethod = HiddenApiBypass.getDeclaredMethod(TextView.class, "canRedo");
-            } else {
-                canUndoMethod = TextView.class.getDeclaredMethod("canUndo");
-                canRedoMethod = TextView.class.getDeclaredMethod("canRedo");
+    // Only the custom text menu needs these methods. Creating an editor does not.
+    private static final class TextHistoryMethods {
+        private static final Method UNDO;
+        private static final Method REDO;
+
+        static {
+            Method undo;
+            Method redo;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    undo = HiddenApiBypass.getDeclaredMethod(TextView.class, "canUndo");
+                    redo = HiddenApiBypass.getDeclaredMethod(TextView.class, "canRedo");
+                } else {
+                    undo = TextView.class.getDeclaredMethod("canUndo");
+                    redo = TextView.class.getDeclaredMethod("canRedo");
+                }
+                undo.setAccessible(true);
+                redo.setAccessible(true);
+            } catch (Throwable error) {
+                Log.w("EditTextBoldCursor", "Optional text history is unavailable", error);
+                undo = null;
+                redo = null;
             }
-            canUndoMethod.setAccessible(true);
-            canRedoMethod.setAccessible(true);
-        } catch (Exception e) {
-            e.printStackTrace();
-            FileLog.e(e);
-            canUndoMethod = null;
-            canRedoMethod = null;
+            UNDO = undo;
+            REDO = redo;
         }
     }
 
     public final boolean canUndo() {
-        if (canUndoMethod == null) {
+        try {
+            return TextHistoryMethods.UNDO != null && Boolean.TRUE.equals(TextHistoryMethods.UNDO.invoke(this));
+        } catch (Throwable error) {
+            Log.w("EditTextBoldCursor", "Could not check whether text can be undone", error);
             return false;
         }
-        try {
-            return (boolean) canUndoMethod.invoke(this);
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        return false;
     }
 
     public final boolean canRedo() {
-        if (canRedoMethod == null) {
+        try {
+            return TextHistoryMethods.REDO != null && Boolean.TRUE.equals(TextHistoryMethods.REDO.invoke(this));
+        } catch (Throwable error) {
+            Log.w("EditTextBoldCursor", "Could not check whether text can be redone", error);
             return false;
         }
-        try {
-            return (boolean) canRedoMethod.invoke(this);
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
-        return false;
     }
 
     public void setShowDisableMarkdown(boolean show) {
